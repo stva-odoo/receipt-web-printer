@@ -213,7 +213,7 @@
       });
 
       socket.on("new-image", (data) => {
-        displayImage(data.filename);
+        displayImage(data.filename, data.warning);
       });
 
       function insertDataContainer(cb){
@@ -225,9 +225,15 @@
         container.prepend(receiptDiv);
       }
 
-      function displayImage(filename) {
-    
+      function displayImage(filename, warning) {
+
         insertDataContainer((receiptDiv)=>{
+          if (warning) {
+            const warningEl = document.createElement("div");
+            warningEl.style.cssText = "background:#fef3c7;color:#92400e;font-weight:600;padding:8px;border-radius:6px;margin-bottom:12px";
+            warningEl.innerText = warning;
+            receiptDiv.appendChild(warningEl);
+          }
           const img = document.createElement("img");
           img.style.display = "inline-block";
           img.src = filename;

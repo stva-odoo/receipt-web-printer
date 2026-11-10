@@ -47,9 +47,10 @@ async function processReceipt(req, res) {
     if (xml.indexOf("<image") >= 0) {
       const filename = `r-${Date.now()}.jpg`;
       const destFilePath = path.join(receiptDir, filename);
-      await convertRasterFile(req.body, destFilePath);
+      const warning = await convertRasterFile(req.body, destFilePath);
       io.to(printerName).emit("new-image", {
         filename: "/receipt/" + filename,
+        warning,
       });
     } else if (xml.indexOf("<pulse") >= 0) {
       io.to(printerName).emit("new-text", {
