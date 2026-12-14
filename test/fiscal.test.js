@@ -14,7 +14,7 @@ const FISCAL_XML =
   '<printerFiscalReceipt><beginFiscalReceipt operator="1"/><printRecItem operator="1" description="Coffee" quantity="1" unitPrice="1.50" department="1"/><endFiscalReceipt operator="1"/></printerFiscalReceipt>';
 
 for (const path of ["/it/cgi-bin/fpmate.cgi", "/printer/it/cgi-bin/fpmate.cgi"]) {
-  for (const contentType of ["text/xml", "application/xml", "application/json"]) {
+  for (const contentType of ["text/xml", "application/xml", "text/plain", "application/json"]) {
     test(`fiscal command on ${path} as ${contentType}`, async () => {
       const res = await request(path, { headers: { "Content-Type": contentType }, body: FISCAL_XML });
       assert.equal(res.status, 200);
@@ -29,3 +29,20 @@ for (const path of ["/it/cgi-bin/fpmate.cgi", "/printer/it/cgi-bin/fpmate.cgi"])
     });
   }
 }
+
+test("an invalid fiscal body does not crash the server", async () => {
+  const res = await request("/it/cgi-bin/fpmate.cgi", {
+    headers: { "Content-Type": "text/xml" },
+    body: "not xml <<<",
+  });
+  assert.equal(res.status, 200);
+  // Let the formatting run, it happens after the response is sent.
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(spy.emitted[0]?.data.originalData, "not xml <<<");
+
+  const next = await request("/it/cgi-bin/fpmate.cgi", {
+    headers: { "Content-Type": "text/xml" },
+    body: FISCAL_XML,
+  });
+  assert.equal(next.status, 200);
+});

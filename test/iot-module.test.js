@@ -42,6 +42,8 @@ test("GET /iot/:name returns an installable module zip", async () => {
 
     const data = zip.read("data.xml");
     assert.match(data, /<field name="ip">shop\.pos\.stva\.ovh<\/field>/);
+    // Odoo 19 skips WebRTC (not supported by the fake box) for this format.
+    assert.match(data, /<field name="version">[^<]*\d{4}\.\d{2}\.\d{2}[^<]*<\/field>/);
 
     for (const [model, allowed] of Object.entries(COMMON_FIELDS)) {
       const record = data.match(new RegExp(`<record [^>]*model="${model}">([\\s\\S]*?)</record>`));

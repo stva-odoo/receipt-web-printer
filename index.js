@@ -44,7 +44,8 @@ app.use(
 
 app.use(
   express.text({
-    type: ["application/xml", "text/xml", "application/vnd.wap.wml", "*/*"],
+    // Any other body, also when there is no Content-Type at all.
+    type: () => true,
   })
 );
 app.set("view engine", "ejs");
@@ -54,8 +55,12 @@ const serverHostName = process.env.SERVER_HOST_NAME || "pos.stva.ovh";
 async function processReceipt(req, res) {
   const printerName = req.params.name;
 
+  const xml = req.body;
+  if ((typeof xml !== "string" && !Buffer.isBuffer(xml)) || !xml.length) {
+    return res.status(400).send("Missing ePOS XML body");
+  }
+
   try {
-    const xml = req.body;
     if (xml.indexOf("<image") >= 0) {
       const filename = `r-${Date.now()}.jpg`;
       const destFilePath = path.join(receiptDir, filename);
@@ -201,7 +206,11 @@ app.get("/iot/:name", async (req, res) => {
 
 async function processItFiscalCommand(req, res) {
   const printerName = req.params.name;
-  const xmlBody = req.body || "";
+  const xmlBody = Buffer.isBuffer(req.body)
+    ? req.body.toString("utf8")
+    : typeof req.body === "string"
+    ? req.body
+    : "";
 
   //TODO handle more response
   const xmlResponse = `
@@ -218,7 +227,14 @@ async function processItFiscalCommand(req, res) {
 
   res.status(200).type("application/xml").send(xmlResponse);
 
-  const formattedXML = xmlFormat(xmlBody);
+  // An invalid body must not crash the server: show it as it came.
+  let formattedXML;
+  try {
+    formattedXML = xmlFormat(xmlBody);
+  } catch (err) {
+    console.warn("Invalid fiscal XML:", err.message);
+    formattedXML = xmlBody;
+  }
   io.to(printerName).emit("new-xml", {
     data: hljs.highlight(formattedXML, { language: "xml" }).value,
     originalData: formattedXML,

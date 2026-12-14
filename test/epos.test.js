@@ -46,3 +46,14 @@ test("ePOS pulse opens the cash drawer", async () => {
     { room: "shop", event: "new-text", data: { text: "Cash drawer opened." } },
   ]);
 });
+
+test("ePOS body without Content-Type is read as XML", async () => {
+  const res = await request("/shop/cgi-bin/epos/service.cgi", { body: TEXT_XML });
+  assert.equal(res.status, 200);
+  assert.equal(spy.emitted[0]?.data.text, "Hello\nWorld");
+});
+
+test("ePOS request without body is rejected", async () => {
+  const res = await request("/shop/cgi-bin/epos/service.cgi");
+  assert.equal(res.status, 400);
+});
