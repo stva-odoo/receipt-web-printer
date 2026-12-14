@@ -83,10 +83,39 @@ test("cashbox action", async () => {
   ]);
 });
 
-test("action without receipt (e.g. connection test) succeeds", async () => {
+test("action without receipt (e.g. connection test) succeeds and is shown", async () => {
   const res = await action("/iot_drivers/action", "shop", { data: { action: "test_protocol" } });
   assert.equal(res.json.result.status, "success");
-  assert.deepEqual(spy.emitted, []);
+  assert.equal(spy.emitted.length, 1);
+  assert.equal(spy.emitted[0].event, "new-action");
+  assert.equal(spy.emitted[0].data.action, "test_protocol");
+});
+
+test("status action from the printer form prints a test ticket", async () => {
+  const res = await request("/iot_drivers/action", {
+    headers: JSON_HEADERS("stva"),
+    body: {
+      params: {
+        session_id: "eba7c5fa43ce3ca0",
+        device_identifier: "printer_identifier",
+        data: { action: "status", printer_name: "Printer", action_unique_id: "eba7c5fa43ce3ca0" },
+      },
+    },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.result.status, "success");
+  assert.deepEqual(spy.emitted, [
+    { room: "stva", event: "new-text", data: { text: "Test print for Printer" } },
+  ]);
+});
+
+test("status action without printer name prints the box status", async () => {
+  const res = await action("/iot_drivers/action", "shop", { data: { action: "status" } });
+  assert.equal(res.json.result.status, "success");
+  assert.equal(spy.emitted.length, 1);
+  assert.equal(spy.emitted[0].event, "new-text");
+  assert.match(spy.emitted[0].data.text, /^IoT Box Connected\n/);
+  assert.match(spy.emitted[0].data.text, /shop\.localhost:\d+/);
 });
 
 test("action without data is rejected", async () => {

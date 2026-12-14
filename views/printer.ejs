@@ -252,6 +252,29 @@
         displayXML(data.data, true);
       });
 
+      // IoT actions that print nothing (status, test...)
+      socket.on("new-action", (data) => {
+        insertDataContainer((ctn) => {
+          ctn.className =
+            "w-full max-w-3xl bg-gray-100/90 rounded-xl shadow p-3 mb-4 text-left text-sm";
+
+          const header = document.createElement("div");
+          header.className = "flex justify-between font-semibold text-gray-700";
+          const title = document.createElement("span");
+          title.innerText = "IoT action: " + data.action;
+          const time = document.createElement("span");
+          time.className = "font-normal text-gray-500";
+          time.innerText = new Date().toLocaleTimeString();
+          header.append(title, time);
+
+          const details = document.createElement("pre");
+          details.className = "mt-2 text-xs text-gray-600 whitespace-pre-wrap break-all";
+          details.innerText = data.route + "\n" + JSON.stringify(data.params, null, 2);
+
+          ctn.append(header, details);
+        });
+      });
+
       function displayXML(xmlContent, isSafe) {
         insertDataContainer((ctn)=>{
           ctn.className = (ctn.className || '')+ ' hljs whitespace-pre text-left overflow-auto'

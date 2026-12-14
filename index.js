@@ -134,6 +134,23 @@ function iotResponse(req, extra = {}) {
   };
 }
 
+// Same text as the test ticket of a real box: "Test print for <printer>" from
+// the printer form, else the box status (here without network details).
+function iotStatusTicket(data, host) {
+  if (data.printer_name) {
+    return `Test print for ${data.printer_name}`;
+  }
+  return [
+    "IoT Box Connected",
+    "",
+    "Identifier:",
+    "00:00:00:00:00:00",
+    "",
+    "IoT Box Address:",
+    host,
+  ].join("\n");
+}
+
 // How each version decides that a print succeeded:
 // - 16.0 to 18.0: the action response `result` is not false;
 // - 19.0: a "success" event whose `owner` is the action id, on /iot_drivers/event;
@@ -163,6 +180,18 @@ async function processIOReceipt(req, res) {
       await fs.writeFile(destFilePath, imageBuffer);
       io.to(printerName).emit("new-image", {
         filename: "/receipt/" + filename,
+      });
+    } else if (parsedData.action === "status") {
+      // A real box prints a test ticket (iot_drivers printer_driver_L.status)
+      io.to(printerName).emit("new-text", {
+        text: iotStatusTicket(parsedData, req.headers.host),
+      });
+    } else {
+      // Other actions: show what Odoo sent.
+      io.to(printerName).emit("new-action", {
+        action: parsedData.action || "unknown",
+        route: req.path,
+        params: { ...params, data: parsedData },
       });
     }
 
