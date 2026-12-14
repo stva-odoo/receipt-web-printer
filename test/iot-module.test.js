@@ -34,7 +34,9 @@ test("GET /iot/:name returns an installable module zip", async () => {
   const zip = unzip(res.buffer);
   try {
     // "Import module" only loads data files: no Python code may be needed.
-    assert.deepEqual(zip.files, ["__manifest__.py", "data.xml"]);
+    // The empty __init__.py is needed to install it from an addons path.
+    assert.deepEqual(zip.files, ["__init__.py", "__manifest__.py", "data.xml"]);
+    assert.equal(zip.read("__init__.py"), "");
 
     const manifest = zip.read("__manifest__.py");
     assert.match(manifest, /'depends': \['iot'\]/);
