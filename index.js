@@ -9,6 +9,7 @@ hljs.registerLanguage("xml", require("highlight.js/lib/languages/xml"));
 
 const { convertRasterFile } = require("./lib/epson");
 const { generateIOTModule } = require("./lib/iot");
+const { pushEvent, waitForEvent } = require("./lib/iot/events");
 
 const os = require("os");
 const fs = require("fs-extra");
@@ -27,6 +28,17 @@ app.use(
   express.raw({
     type: ["image/*", "text/plain"],
     limit: "2mb",
+  })
+);
+
+// IoT JSON-RPC payloads. Registered before the catch-all text parser below,
+// otherwise they end up as a plain string. Only on the IoT routes, so other
+// routes keep reading any body as text.
+app.use(
+  express.json({
+    limit: "2mb",
+    type: (req) =>
+      /^\/(hw|iot)_drivers\//.test(req.path) && Boolean(req.is("json")),
   })
 );
 
@@ -100,41 +112,85 @@ app.get("/hw_proxy/hello", async (req, res) => {
 
 // IoT
 
+// Mimics the response of a real IoT box (iot_drivers communication.handle_message).
+function iotResponse(req, extra = {}) {
+  const params = req.body?.params || {};
+  return {
+    jsonrpc: "2.0",
+    id: req.body?.id ?? null,
+    result: {
+      session_id: params.session_id || "0",
+      owner: params.session_id || "0", // read by Odoo <= 19.0
+      iot_box_identifier: "00:00:00:00:00:00",
+      device_identifier: params.device_identifier,
+      time: Date.now() / 1000,
+      ...extra,
+    },
+  };
+}
+
+// How each version decides that a print succeeded:
+// - 16.0 to 18.0: the action response `result` is not false;
+// - 19.0: a "success" event whose `owner` is the action id, on /iot_drivers/event;
+// - 20.0: `result.status === "success"` in the action response (a `result`
+//   other than "pending" resolves it immediately, without waiting for an event).
 async function processIOReceipt(req, res) {
   const printerName = req.headers.host.split(".")[0];
-  const data = req.body?.params?.data;
+  const params = req.body?.params;
+  const data = params?.data;
   if (!data) {
     return res.status(400).send("Missing receipt data");
   }
 
   try {
     const parsedData = typeof data === "string" ? JSON.parse(data) : data;
-    //TODO check action
-    if (!parsedData.receipt) {
-      res.json({ result: true });
-      return;
+
+    if (parsedData.action === "cashbox") {
+      io.to(printerName).emit("new-text", { text: "Cash drawer opened." });
+    } else if (parsedData.receipt) {
+      const base64Image = parsedData.receipt.replace(
+        /^data:image\/\w+;base64,/,
+        ""
+      );
+      const imageBuffer = Buffer.from(base64Image, "base64");
+      const filename = `iot-${Date.now()}.jpg`;
+      const destFilePath = path.join(receiptDir, filename);
+      await fs.writeFile(destFilePath, imageBuffer);
+      io.to(printerName).emit("new-image", {
+        filename: "/receipt/" + filename,
+      });
     }
-    const base64Image = parsedData.receipt.replace(
-      /^data:image\/\w+;base64,/,
-      ""
-    );
-    const imageBuffer = Buffer.from(base64Image, "base64");
-    const filename = `iot-${Date.now()}.jpg`;
-    const destFilePath = path.join(receiptDir, filename);
-    await fs.writeFile(destFilePath, imageBuffer);
-    res.json({ result: true });
-    io.to(printerName).emit("new-image", { filename: "/receipt/" + filename });
+
+    res.json(iotResponse(req, { status: "success", result: true }));
+    pushEvent(req.headers.host, {
+      device_identifier: params.device_identifier,
+      session_id: params.session_id,
+      owner: params.session_id,
+      status: "success",
+      result: true,
+    });
   } catch (err) {
     console.error("Error iot:", err);
     return res.sendStatus(500);
   }
 }
 
-app.post(
-  "/hw_drivers/action",
-  express.json({ limit: "1mb" }),
-  processIOReceipt
-);
+// Odoo 19.0+ calls /iot_drivers/*, older versions /hw_drivers/*.
+app.post(["/iot_drivers/action", "/hw_drivers/action"], processIOReceipt);
+
+// Long-polling endpoint. Without it Odoo gets a 404 and flags the box as
+// unreachable; Odoo 19.0 also waits here for the print confirmation.
+app.post(["/iot_drivers/event", "/hw_drivers/event"], async (req, res) => {
+  const listener = req.body?.params?.listener || {};
+  const abort = new AbortController();
+  res.on("close", () => abort.abort());
+  const event = await waitForEvent(req.headers.host, listener, {
+    signal: abort.signal,
+  });
+  if (!res.writableEnded && !abort.signal.aborted) {
+    res.json({ jsonrpc: "2.0", id: req.body?.id ?? null, result: event });
+  }
+});
 
 app.get("/iot/:name", async (req, res) => {
   const printerName = req.params.name;
@@ -180,7 +236,11 @@ io.use((socket, next) => {
   next();
 });
 
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-  console.log(`Printer listening on port ${PORT}`);
-});
+if (require.main === module) {
+  const PORT = process.env.PORT || 3000;
+  server.listen(PORT, () => {
+    console.log(`Printer listening on port ${PORT}`);
+  });
+}
+
+module.exports = { app, server, io, receiptDir };

@@ -9,7 +9,8 @@
     "dev": "concurrently \"npm run dev:css\" \"npm run server:http\"",
     "server:http": "node index.js",
     "server:https": "local-ssl-proxy --source 3443 --target 3000",
-    "start": "npm run build:css && concurrently \"npm run server:http\" \"npm run server:https\" "
+    "start": "npm run build:css && concurrently \"npm run server:http\" \"npm run server:https\" ",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\""
   },
   "keywords": [],
   "author": "",
